@@ -5,18 +5,19 @@ Multi-modal deep learning for survival prediction using MMRF CoMMpass data.
 ## Structure
 
 ```
-mm_survival/
-├── config.py          # Configuration (instance-based for proper deepcopy)
-├── dataset.py         # Data loading with improved binary label logic
-├── model.py           # Multi-modal model (fixed syntax errors)
-├── train.py           # Training pipeline
-├── evaluate.py        # Evaluation pipeline
-├── utils.py           # Loss, metrics, RiskScoreCalculator, ModalityDropout
-├── visualization.py   # Plotting
-├── ablation.py        # Ablation study
-├── benchmark.py       # Traditional baselines
-├── explain.py         # Explainability
-└── tutorial.ipynb     # Tutorial
+pipeline_scripts/
+├── config.py            # Configuration (instance-based for proper deepcopy)
+├── dataset.py           # Data loading with improved binary label logic
+├── model.py             # Multi-modal model (fixed syntax errors)
+├── train.py             # Training pipeline
+├── evaluate.py          # Evaluation pipeline
+├── utils.py             # Loss, metrics, RiskScoreCalculator, ModalityDropout
+├── visualization.py     # Plotting
+├── ablation.py          # Ablation study
+├── benchmark.py         # Traditional baselines
+├── explain.py           # Explainability
+└── pathway_analysis.py  # Pathway analysis of extracted genes
+pipeline_example.ipynb   # Tutorial file
 ```
 
 ## Key Design Decisions
@@ -41,8 +42,6 @@ calculator = RiskScoreCalculator(mode='median_centered')
 # risk=0.5 means "at median risk of training population"
 ```
 
-### Image Alignment
-If `USE_IMAGE=True`, explicit `image_patient_ids_path` is required.
 
 ## Usage
 
