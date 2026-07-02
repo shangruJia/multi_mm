@@ -1,0 +1,20 @@
+# GEP70 (UAMS-70) high-risk signature definition.
+# VERIFICATION REQUIRED: populate the full 70-gene membership from the primary
+# source before using in the manuscript:
+#   Shaughnessy JD Jr et al. Blood 2007;109:2276-2284 (supplementary probe list)
+#   Decaux O et al. J Clin Oncol 2008 (validated 70-/15-gene model)
+#
+# Schema: gene,weight
+#   weight = +1 for up-regulated (high-risk) genes
+#   weight = -1 for down-regulated (low-risk) genes
+# Score = mean(up z-scores) - mean(down z-scores) is equivalent to the weighted
+# sum used by signatures.compute_signature_score after per-gene standardization.
+#
+# Map the published Affymetrix probe sets to HGNC gene symbols matching the column
+# names in your expression matrix. The rows below are PLACEHOLDERS to illustrate
+# the format and MUST be replaced/completed with the verified list. The engine
+# reports gene coverage; a partial list yields an invalid score.
+gene,weight
+# CKS1B,1
+# ... add the remaining up-regulated (high-risk) genes with weight +1
+# ... add the down-regulated (protective) genes with weight -1

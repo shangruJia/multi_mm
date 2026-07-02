@@ -1,0 +1,16 @@
+# EMC-92 (SKY92) high-risk signature definition.
+# VERIFICATION REQUIRED: populate the full 92-probe membership and weights from:
+#   Kuiper R et al. Leukemia 2012;26:2406-2413 (supplementary; 92-probe weights)
+#
+# Schema: gene,weight
+#   weight = the published continuous coefficient for each probe/gene.
+# Score = sum_g weight_g * z(expr_g) after per-gene standardization
+# (signatures.compute_signature_score). Higher score = higher predicted risk;
+# the published high-risk call uses a fixed threshold on the standardized score.
+#
+# Map the 92 probe sets to HGNC gene symbols matching your expression columns.
+# Where multiple probes map to one gene, aggregate per the original method.
+# The rows below are PLACEHOLDERS and MUST be replaced with the verified weights.
+gene,weight
+# GENE_SYMBOL,coefficient
+# ... add all 92 probes/genes with their published weights

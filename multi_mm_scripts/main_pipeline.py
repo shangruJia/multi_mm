@@ -441,6 +441,43 @@ def run_benchmark(cfg: Config, device: str = 'cuda') -> Dict[str, Any]:
     return run_benchmark_cv(cfg, device=device)
 
 
+def run_dynamic_baselines(cfg: Config, device: str = 'cuda') -> Dict[str, Any]:
+    """Dynamic-survival baselines (Landmark Cox/RSF, Dynamic-DeepHit) scored on
+    the same at-risk population and metric path as the proposed model."""
+    from .train import set_seed
+    set_seed(cfg.RANDOM_SEED)
+    print("\n" + "=" * 80)
+    print("DYNAMIC-SURVIVAL BASELINES (Landmark Cox/RSF, Dynamic-DeepHit)")
+    print("=" * 80)
+    from .baselines_dynamic import run_dynamic_baselines as _run
+    from .dataset import create_datasets
+    train_dataset, val_dataset = create_datasets(cfg, splits=('train', 'val'))
+    df = _run(cfg, train_dataset, val_dataset, device=device)
+    if df is not None and len(df) > 0:
+        out = os.path.join(cfg.RESULTS_DIR, 'dynamic_baselines.csv')
+        os.makedirs(cfg.RESULTS_DIR, exist_ok=True)
+        df.to_csv(out, index=False)
+        print(f"\nDynamic baselines written to {out}")
+    return {'dynamic_baselines': df}
+
+
+def run_ph_diagnostics(cfg: Config, device: str = 'cuda') -> Dict[str, Any]:
+    """Schoenfeld proportional-hazards diagnostics on the model risk score."""
+    print("\n" + "=" * 80)
+    print("PROPORTIONAL-HAZARDS DIAGNOSTICS (SCHOENFELD)")
+    print("=" * 80)
+    from .diagnostics import run_ph_diagnostics as _run_ph
+    from .evaluate import evaluate_landmarks
+    res = evaluate_landmarks(cfg, device=device, compute_ci=False,
+                             export_predictions=True, verbose=False)
+    predictions_by_t = res.get('predictions_by_t') if isinstance(res, dict) else None
+    if not predictions_by_t:
+        print("  [ph] no predictions available; run evaluation first.")
+        return {}
+    summary = _run_ph(cfg, predictions_by_t, verbose=True)
+    return {'ph_test': summary}
+
+
 def run_distillation(cfg: Config, device: str = 'cuda') -> Dict[str, Any]:
     """Train image-only student via knowledge distillation from teacher.
 
@@ -771,6 +808,12 @@ def main():
     parser.add_argument('--pathway', action='store_true', help='Run pathway enrichment analysis')
     parser.add_argument('--ablation', action='store_true')
     parser.add_argument('--benchmark', action='store_true')
+    parser.add_argument('--dynamic_baselines', action='store_true',
+                        help='Run dynamic-survival baselines (Landmark Cox/RSF, Dynamic-DeepHit)')
+    parser.add_argument('--ph_test', action='store_true',
+                        help='Run Schoenfeld proportional-hazards diagnostics')
+    parser.add_argument('--compute_ci', action='store_true',
+                        help='Enable bootstrap 95%% CI in evaluation')
     parser.add_argument('--distill', action='store_true',
                         help='Run knowledge distillation (teacher -> image-only student)')
     parser.add_argument('--all', action='store_true')
@@ -818,6 +861,8 @@ def main():
         cfg.LEARNING_RATE = args.lr
     cfg.DEVICE = args.device
     cfg.SURVIVAL_HEAD_TYPE = args.head_type
+    if args.compute_ci:
+        cfg.COMPUTE_CI = True
 
     # Configure patient-level training
     if args.pair_level:
@@ -874,12 +919,20 @@ def main():
             run_ablation(cfg, device, mode=args.ablation_mode)
         if args.benchmark:
             run_benchmark(cfg, device)
+        if args.dynamic_baselines:
+            _ensure_artifacts_for_eval(cfg, device)
+            run_dynamic_baselines(cfg, device)
+        if args.ph_test:
+            _ensure_artifacts_for_eval(cfg, device)
+            run_ph_diagnostics(cfg, device)
         if args.distill:
             cfg.DISTILLATION.ENABLED = True
             _ensure_artifacts_for_eval(cfg, device)
             run_distillation(cfg, device)
 
-        if not any([args.train, args.evaluate, args.demo, args.explain, args.pathway, args.ablation, args.benchmark, args.distill]):
+        if not any([args.train, args.evaluate, args.demo, args.explain, args.pathway,
+                    args.ablation, args.benchmark, args.dynamic_baselines, args.ph_test,
+                    args.distill]):
             parser.print_help()
 
 

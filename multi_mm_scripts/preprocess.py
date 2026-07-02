@@ -399,6 +399,10 @@ def prepare_patient_info_dynamic(
     # Store original for reference
     result['os_days_original'] = result['os_days']
 
+    # Carry ISS stage through for clinical-staging baselines (if available)
+    if 'diagnoses.iss_stage' in df.columns:
+        result['iss_stage'] = df['diagnoses.iss_stage'].values
+
     # Fill missing demographics
     result['age_years'] = result['age_years'].fillna(result['age_years'].median())
     result['gender_binary'] = result['gender_binary'].fillna(0)
@@ -433,6 +437,9 @@ def prepare_patient_info_landmark(
         patient_id_col, 'os_days', 'os_status', 'os_days_original',
         'age_years', 'gender_binary'
     ]].copy()
+
+    if 'diagnoses.iss_stage' in df.columns:
+        result['iss_stage'] = df['diagnoses.iss_stage'].values
 
     result['age_years'] = result['age_years'].fillna(result['age_years'].median())
     result['gender_binary'] = result['gender_binary'].fillna(0)

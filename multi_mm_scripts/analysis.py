@@ -32,6 +32,7 @@ warnings.filterwarnings('ignore')
 from .config import Config
 from .utils import (
     compute_c_index,
+    bootstrap_c_index_ci, bootstrap_metric_ci,
     set_seed, worker_init_fn, to_device,
     load_normalization_stats, save_checkpoint, load_checkpoint,
     smart_load_state_dict,
@@ -262,6 +263,41 @@ class TabularFeatureExtractor:
                 np.array(events_list),
                 np.array(times_list))
 
+    def extract_batch_with_ids(self, dataset, t_landmark: int):
+        """Same iteration/filtering as extract_batch, additionally returning
+        row-aligned patient_ids so external predictors (e.g. ISS/R-ISS) can be
+        joined against the identical at-risk population.
+
+        Returns (features, events, times, patient_ids).
+        """
+        features_list, events_list, times_list, ids_list = [], [], [], []
+        for idx in range(len(dataset)):
+            sample = dataset[idx]
+            if 'os_days' in sample:
+                residual_time = sample['os_days']
+                if isinstance(residual_time, torch.Tensor):
+                    residual_time = residual_time.item()
+            else:
+                residual_time = sample.get('event_time', sample.get('delta_t', 100))
+                if isinstance(residual_time, torch.Tensor):
+                    residual_time = residual_time.item()
+            if residual_time <= 0:
+                continue
+            features_list.append(self.extract(sample, t_landmark))
+            event = sample.get('os_status', sample.get('event', sample.get('y', 0)))
+            if isinstance(event, torch.Tensor):
+                event = event.item()
+            events_list.append(event)
+            times_list.append(residual_time)
+            pid = sample.get('patient_id', str(idx))
+            if isinstance(pid, torch.Tensor):
+                pid = pid.item()
+            ids_list.append(str(pid))
+        if len(features_list) == 0:
+            raise ValueError(f"No eligible samples at t={t_landmark}m")
+        return (np.stack(features_list), np.array(events_list),
+                np.array(times_list), ids_list)
+
     @staticmethod
     def compute_normalization(X_train):
         mean = np.nanmean(X_train, axis=0).astype(np.float32)
@@ -487,44 +523,17 @@ def train_baseline(model, train_features, train_events, train_times,
 # =============================================================================
 # Benchmark Runner
 # =============================================================================
+# =============================================================================
+# Benchmark Runner
+# =============================================================================
 def _bootstrap_c_index_ci(risk_scores, times, events, n_boot=200, ci=0.95, seed=42):
-    """Bootstrap 95% CI for C-index with proper seeding."""
-    alpha = (1 - ci) / 2
-    n = len(risk_scores)
-    point = compute_c_index(risk_scores, times, events)
-    if n < 10 or events.sum() < 3:
-        return point, np.nan, np.nan
-    rng = np.random.RandomState(seed)
-    boots = []
-    for _ in range(n_boot):
-        idx = rng.choice(n, size=n, replace=True)
-        r, t, e = risk_scores[idx], times[idx], events[idx]
-        if e.sum() < 2:
-            continue
-        c = compute_c_index(r, t, e)
-        if not np.isnan(c):
-            boots.append(c)
-    if len(boots) < 20:
-        return point, np.nan, np.nan
-    return point, float(np.percentile(boots, alpha * 100)), float(np.percentile(boots, (1 - alpha) * 100))
+    return bootstrap_c_index_ci(risk_scores, times, events,
+                                n_boot=n_boot, ci=ci, seed=seed)
 
 
 def _bootstrap_metric_ci(scores, times, events, metric_fn, n_boot=200, seed=42):
-    """Bootstrap 95% CI for any metric function."""
-    n = len(scores)
-    point = metric_fn(scores, times, events)
-    if n < 10 or events.sum() < 3 or np.isnan(point):
-        return point, np.nan, np.nan
-    rng = np.random.RandomState(seed)
-    boots = []
-    for _ in range(n_boot):
-        idx = rng.choice(n, size=n, replace=True)
-        v = metric_fn(scores[idx], times[idx], events[idx])
-        if not np.isnan(v):
-            boots.append(v)
-    if len(boots) < 20:
-        return point, np.nan, np.nan
-    return point, float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
+    return bootstrap_metric_ci(scores, times, events, metric_fn,
+                               n_boot=n_boot, seed=seed)
 
 
 # =============================================================================
@@ -1016,6 +1025,64 @@ def run_benchmark_at_t(cfg,
         results.extend(multi_result)
     except Exception as e:
         print(f"  Multimodal benchmark skipped: {e}")
+
+    if getattr(cfg, 'STAGING_BASELINES_ENABLED', False):
+        print("\n--- Clinical staging (ISS / R-ISS / R2-ISS) ---")
+        try:
+            from . import staging
+            _, _, _, val_ids = extractor.extract_batch_with_ids(val_dataset, t_landmark)
+            split = val_dataset.split if hasattr(val_dataset, 'split') else 'val'
+            staging_pred = staging.build_staging_predictors(cfg, split, verbose=False)
+            staging_specs = [('ISS', staging_pred.get('iss')),
+                             ('R-ISS', staging_pred.get('riss')),
+                             ('R2-ISS', staging_pred.get('r2iss'))]
+            for sname, pred_map in staging_specs:
+                if not pred_map:
+                    print(f"  {sname}: unavailable (requires cytogenetics/LDH)")
+                    continue
+                scores, mask = staging.align_predictor_to_patients(pred_map, val_ids)
+                if mask.sum() < cfg.MIN_SAMPLES_FOR_METRIC or e_val[mask].sum() < 2:
+                    print(f"  {sname}: insufficient coverage "
+                          f"(n={int(mask.sum())}, events={int(e_val[mask].sum())})")
+                    continue
+                vc = compute_c_index(scores[mask], t_val[mask], e_val[mask])
+                a1 = compute_time_dependent_auc(scores[mask], t_val[mask], e_val[mask], 365, censor_km)
+                a2 = compute_time_dependent_auc(scores[mask], t_val[mask], e_val[mask], 730, censor_km)
+                results.append({'model': sname, 'val_c': vc, 'val_auc1y': a1,
+                                'val_auc2y': a2, 'ci_lo': np.nan, 'ci_hi': np.nan,
+                                't': t_landmark, 'n_eval': int(mask.sum())})
+                print(f"  {sname}: C={_fmt(vc)}, AUC@1y={_fmt(a1)} "
+                      f"(n={int(mask.sum())}, events={int(e_val[mask].sum())})")
+
+            from . import signatures
+            split_dir = getattr(cfg, 'DATA_DIR', None) or os.path.dirname(
+                getattr(cfg, 'ORIGINAL_TRAIN_PATH', ''))
+            expr_path = os.path.join(split_dir, split, f'expr_{split}.csv')
+            if not os.path.exists(expr_path):
+                expr_path = os.path.join(split_dir, f'expr_{split}.csv')
+            if os.path.exists(expr_path):
+                expr_df = pd.read_csv(expr_path, index_col=0)
+                expr_df.index = expr_df.index.astype(str)
+                sig_pred = signatures.build_signature_predictors(expr_df, verbose=True)
+                for sname, key in [('GEP70', 'gep70'), ('EMC-92', 'emc92')]:
+                    pred_map = sig_pred.get(key)
+                    if not pred_map:
+                        continue
+                    scores, mask = staging.align_predictor_to_patients(pred_map, val_ids)
+                    if mask.sum() < cfg.MIN_SAMPLES_FOR_METRIC or e_val[mask].sum() < 2:
+                        print(f"  {sname}: insufficient coverage "
+                              f"(n={int(mask.sum())}, events={int(e_val[mask].sum())})")
+                        continue
+                    vc = compute_c_index(scores[mask], t_val[mask], e_val[mask])
+                    a1 = compute_time_dependent_auc(scores[mask], t_val[mask], e_val[mask], 365, censor_km)
+                    a2 = compute_time_dependent_auc(scores[mask], t_val[mask], e_val[mask], 730, censor_km)
+                    results.append({'model': sname, 'val_c': vc, 'val_auc1y': a1,
+                                    'val_auc2y': a2, 'ci_lo': np.nan, 'ci_hi': np.nan,
+                                    't': t_landmark, 'n_eval': int(mask.sum())})
+                    print(f"  {sname}: C={_fmt(vc)}, AUC@1y={_fmt(a1)} "
+                          f"(n={int(mask.sum())}, events={int(e_val[mask].sum())})")
+        except Exception as e:
+            print(f"  Clinical staging / signatures skipped: {e}")
 
     return pd.DataFrame(results)
 

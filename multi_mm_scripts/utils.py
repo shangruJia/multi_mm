@@ -955,6 +955,67 @@ def compute_c_index_overall(counts_list: List[Dict[str, float]]) -> float:
     return total_numerator / total_denominator
 
 
+def bootstrap_c_index_ci(risk_scores, time, event, n_boot: int = 200,
+                         ci: float = 0.95, seed: int = 42):
+    """Bootstrap CI for Harrell's C-index.
+
+    Returns (point, lower, upper). Returns NaN bounds when the sample is too
+    small (n < 10 or events < 3) or too few bootstrap replicates are valid.
+    """
+    risk_scores = np.asarray(risk_scores).flatten()
+    time = np.asarray(time).flatten()
+    event = np.asarray(event).flatten()
+    alpha = (1 - ci) / 2
+    n = len(risk_scores)
+    point = compute_c_index(risk_scores, time, event)
+    if n < 10 or event.sum() < 3:
+        return point, np.nan, np.nan
+    rng = np.random.RandomState(seed)
+    boots = []
+    for _ in range(n_boot):
+        idx = rng.choice(n, size=n, replace=True)
+        e = event[idx]
+        if e.sum() < 2:
+            continue
+        c = compute_c_index(risk_scores[idx], time[idx], e)
+        if not np.isnan(c):
+            boots.append(c)
+    if len(boots) < 20:
+        return point, np.nan, np.nan
+    return (point,
+            float(np.percentile(boots, alpha * 100)),
+            float(np.percentile(boots, (1 - alpha) * 100)))
+
+
+def bootstrap_metric_ci(scores, time, event, metric_fn, n_boot: int = 200,
+                        ci: float = 0.95, seed: int = 42):
+    """Bootstrap CI for an arbitrary metric_fn(scores, time, event) -> float.
+
+    metric_fn must be self-contained (e.g. refit any censoring distribution on
+    the resampled data) so that resampling is statistically valid.
+    """
+    scores = np.asarray(scores).flatten()
+    time = np.asarray(time).flatten()
+    event = np.asarray(event).flatten()
+    alpha = (1 - ci) / 2
+    n = len(scores)
+    point = metric_fn(scores, time, event)
+    if n < 10 or event.sum() < 3 or point is None or np.isnan(point):
+        return point, np.nan, np.nan
+    rng = np.random.RandomState(seed)
+    boots = []
+    for _ in range(n_boot):
+        idx = rng.choice(n, size=n, replace=True)
+        v = metric_fn(scores[idx], time[idx], event[idx])
+        if v is not None and not np.isnan(v):
+            boots.append(v)
+    if len(boots) < 20:
+        return point, np.nan, np.nan
+    return (point,
+            float(np.percentile(boots, alpha * 100)),
+            float(np.percentile(boots, (1 - alpha) * 100)))
+
+
 def compute_time_dependent_auc(hazard: np.ndarray, time: np.ndarray,
                                event: np.ndarray, horizon: float,
                                censoring_dist: Optional[KaplanMeierEstimator] = None) -> float:

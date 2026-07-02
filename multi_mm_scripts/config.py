@@ -613,22 +613,7 @@ class Config:
             self.OUTPUT_DIR = base_output
 
         # PREDICT_DIR unified under OUTPUT_DIR (avoids path mismatch)
-        self.PREDICT_DIR = self.OUTPUT_DIR
-
-        # Subdirectory structure
-        self.CHECKPOINT_DIR = os.path.join(self.OUTPUT_DIR, "checkpoints")
-        self.RESULTS_DIR = os.path.join(self.OUTPUT_DIR, "results")
-        
-        self.TRAINING_HISTORY_DIR = os.path.join(self.OUTPUT_DIR, "training_history")
-        self.EXPLAIN_DIR = os.path.join(self.OUTPUT_DIR, "explain")
-        self.SPLITS_DIR = os.path.join(self.OUTPUT_DIR, "splits")
-        self.NORM_DIR = os.path.join(self.OUTPUT_DIR, "norm")
-        self.RISK_DIR = os.path.join(self.OUTPUT_DIR, "risk")
-        self.DYNAMIC_EVAL_DIR = os.path.join(self.RESULTS_DIR, "dynamic_eval")
-        self.PREDICTIONS_DIR = os.path.join(self.RESULTS_DIR, "predictions")
-        self.ABLATION_DIR = os.path.join(self.RESULTS_DIR, "ablation")
-        
-        self.PATHWAY_DIR = os.path.join(self.OUTPUT_DIR, "pathway")
+        self._derive_secondary_paths()
 
         # Explain config
         self.EXPLAIN_TARGET = 'log_hazard'  # 'log_hazard' for Cox, 'risk_1y'/'risk_2y' for discrete
@@ -871,6 +856,20 @@ class Config:
         self.COMPUTE_CI = False
         self.CI_N_BOOTSTRAP = 200  # Number of bootstrap iterations for CI
 
+        # Clinical staging baselines (ISS / R-ISS / R2-ISS)
+        self.STAGING_BASELINES_ENABLED = True
+        self.CYTOGENETICS_PATH = None  # set to standardized cytogenetics.csv to enable R-ISS/R2-ISS
+        self.LDH_ULN = 280.0  # upper limit of normal for LDH (U/L); used for R-ISS/R2-ISS
+
+        # Proportional-hazards diagnostics (Schoenfeld)
+        self.PH_TEST_ENABLED = True
+        self.PH_TEST_DIR = None  # defaults to <RESULTS_DIR>/ph_diagnostics at use time
+
+        # Dynamic-survival baselines
+        self.LANDMARK_SUPERMODEL_ENABLED = True
+        self.DYNAMIC_DEEPHIT_ENABLED = True
+        self.DYNAMIC_DEEPHIT_EPOCHS = 60
+
         # Explainability
         self.EXPLAIN_N_SAMPLES = 200
         self.EXPLAIN_SPLIT = 'train'
@@ -894,6 +893,22 @@ class Config:
         self.FORCE_TRAIN = False
 
     # ==================== Path Reconstruction ====================
+
+    def _derive_secondary_paths(self) -> None:
+        """Derive all secondary paths from OUTPUT_DIR. Idempotent; safe to call
+        after OUTPUT_DIR/RESULTS_DIR are (re)assigned."""
+        self.PREDICT_DIR = self.OUTPUT_DIR
+        self.CHECKPOINT_DIR = os.path.join(self.OUTPUT_DIR, "checkpoints")
+        self.RESULTS_DIR = os.path.join(self.OUTPUT_DIR, "results")
+        self.TRAINING_HISTORY_DIR = os.path.join(self.OUTPUT_DIR, "training_history")
+        self.EXPLAIN_DIR = os.path.join(self.OUTPUT_DIR, "explain")
+        self.SPLITS_DIR = os.path.join(self.OUTPUT_DIR, "splits")
+        self.NORM_DIR = os.path.join(self.OUTPUT_DIR, "norm")
+        self.RISK_DIR = os.path.join(self.OUTPUT_DIR, "risk")
+        self.DYNAMIC_EVAL_DIR = os.path.join(self.RESULTS_DIR, "dynamic_eval")
+        self.PREDICTIONS_DIR = os.path.join(self.RESULTS_DIR, "predictions")
+        self.ABLATION_DIR = os.path.join(self.RESULTS_DIR, "ablation")
+        self.PATHWAY_DIR = os.path.join(self.OUTPUT_DIR, "pathway")
 
     def _update_paths(self) -> None:
         """Reconstruct all derived paths from BASE_PATH and OUTPUT_DIR.
@@ -928,20 +943,7 @@ class Config:
         else:
             self.OUTPUT_DIR = base_output
 
-        self.PREDICT_DIR = self.OUTPUT_DIR
-        self.CHECKPOINT_DIR = os.path.join(self.OUTPUT_DIR, "checkpoints")
-        self.RESULTS_DIR = os.path.join(self.OUTPUT_DIR, "results")
-        
-        self.TRAINING_HISTORY_DIR = os.path.join(self.OUTPUT_DIR, "training_history")
-        self.EXPLAIN_DIR = os.path.join(self.OUTPUT_DIR, "explain")
-        self.SPLITS_DIR = os.path.join(self.OUTPUT_DIR, "splits")
-        self.NORM_DIR = os.path.join(self.OUTPUT_DIR, "norm")
-        self.RISK_DIR = os.path.join(self.OUTPUT_DIR, "risk")
-        self.DYNAMIC_EVAL_DIR = os.path.join(self.RESULTS_DIR, "dynamic_eval")
-        self.PREDICTIONS_DIR = os.path.join(self.RESULTS_DIR, "predictions")
-        self.ABLATION_DIR = os.path.join(self.RESULTS_DIR, "ablation")
-        
-        self.PATHWAY_DIR = os.path.join(self.OUTPUT_DIR, "pathway")
+        self._derive_secondary_paths()
 
     # ==================== Path Validation Methods ====================
 
@@ -1545,20 +1547,7 @@ class Config:
         else:
             self.OUTPUT_DIR = base_output
 
-        self.PREDICT_DIR = self.OUTPUT_DIR
-        self.CHECKPOINT_DIR = os.path.join(self.OUTPUT_DIR, "checkpoints")
-        self.RESULTS_DIR = os.path.join(self.OUTPUT_DIR, "results")
-        
-        self.TRAINING_HISTORY_DIR = os.path.join(self.OUTPUT_DIR, "training_history")
-        self.EXPLAIN_DIR = os.path.join(self.OUTPUT_DIR, "explain")
-        self.SPLITS_DIR = os.path.join(self.OUTPUT_DIR, "splits")
-        self.NORM_DIR = os.path.join(self.OUTPUT_DIR, "norm")
-        self.RISK_DIR = os.path.join(self.OUTPUT_DIR, "risk")
-        self.DYNAMIC_EVAL_DIR = os.path.join(self.RESULTS_DIR, "dynamic_eval")
-        self.PREDICTIONS_DIR = os.path.join(self.RESULTS_DIR, "predictions")
-        self.ABLATION_DIR = os.path.join(self.RESULTS_DIR, "ablation")
-        
-        self.PATHWAY_DIR = os.path.join(self.OUTPUT_DIR, "pathway")
+        self._derive_secondary_paths()
 
         print(f"[sync_landmarks] PRIMARY_LANDMARKS={self.PRIMARY_LANDMARKS}")
         print(f"  LANDMARK_MIX_WEIGHTS={plt_cfg.LANDMARK_MIX_WEIGHTS}")

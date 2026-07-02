@@ -19,6 +19,7 @@ from .utils import (
     compute_c_index, compute_c_index_counts, compute_c_index_overall,
     compute_time_dependent_auc_ipcw, compute_brier_score_ipcw,
     compute_integrated_brier_score,
+    bootstrap_c_index_ci, bootstrap_metric_ci,
     KaplanMeierEstimator, BreslowEstimator,
     load_normalization_stats, to_device, assert_positive_residual,
     worker_init_fn, fit_censoring_km, smart_load_state_dict,
@@ -342,7 +343,9 @@ def evaluate_landmarks(
         c_counts_list.append(c_counts)
 
         if compute_ci:
-            ci_lower, ci_upper = c_idx, c_idx  # Bootstrap removed
+            _, ci_lower, ci_upper = bootstrap_c_index_ci(
+                hazard, time, event, n_boot=n_bootstrap, seed=42
+            )
             results[f'val_c_t{t_month}_lower'] = ci_lower
             results[f'val_c_t{t_month}_upper'] = ci_upper
         else:
@@ -369,6 +372,15 @@ def evaluate_landmarks(
             if auc_1y is not None and not np.isnan(auc_1y):
                 results[f'val_auc1y_t{t_month}'] = float(auc_1y)
                 auc_1y_list.append(float(auc_1y))
+                if compute_ci:
+                    def _auc1y_fn(s, t, e):
+                        return compute_time_dependent_auc_ipcw(
+                            s, t, e, horizon=365, censoring_dist=fit_censoring_km(t, e))
+                    _, a1_lo, a1_hi = bootstrap_metric_ci(
+                        score_for_auc1y, time, event, _auc1y_fn,
+                        n_boot=n_bootstrap, seed=42)
+                    results[f'val_auc1y_t{t_month}_lower'] = a1_lo
+                    results[f'val_auc1y_t{t_month}_upper'] = a1_hi
                 if verbose:
                     print(f"  AUC@1y: {auc_1y:.4f}")
             else:
@@ -394,6 +406,15 @@ def evaluate_landmarks(
             if auc_2y is not None and not np.isnan(auc_2y):
                 results[f'val_auc2y_t{t_month}'] = float(auc_2y)
                 auc_2y_list.append(float(auc_2y))
+                if compute_ci:
+                    def _auc2y_fn(s, t, e):
+                        return compute_time_dependent_auc_ipcw(
+                            s, t, e, horizon=730, censoring_dist=fit_censoring_km(t, e))
+                    _, a2_lo, a2_hi = bootstrap_metric_ci(
+                        score_for_auc2y, time, event, _auc2y_fn,
+                        n_boot=n_bootstrap, seed=42)
+                    results[f'val_auc2y_t{t_month}_lower'] = a2_lo
+                    results[f'val_auc2y_t{t_month}_upper'] = a2_hi
                 if verbose:
                     print(f"  AUC@2y: {auc_2y:.4f}")
             else:
@@ -641,7 +662,12 @@ def evaluate_at_t(
         }
 
     c_index = float(compute_c_index(hazard, time, event))
-    ci_lower, ci_upper = c_index, c_index
+    if n_bootstrap and n_bootstrap > 0:
+        _, ci_lower, ci_upper = bootstrap_c_index_ci(
+            hazard, time, event, n_boot=n_bootstrap, seed=42
+        )
+    else:
+        ci_lower, ci_upper = np.nan, np.nan
 
     result = {
         'c_index': c_index,
