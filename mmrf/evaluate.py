@@ -1892,7 +1892,6 @@ def run_calibration_analysis(
 ) -> Dict[str, Any]:
     import matplotlib.pyplot as plt
     from .dataset import DynamicSurvivalDataset
-    from .utils import load_normalization_stats, fit_censoring_km
     from lifelines import KaplanMeierFitter
 
     if t_landmarks is None:
@@ -1911,10 +1910,12 @@ def run_calibration_analysis(
     if is_cox:
         for t in t_landmarks:
             bp = cfg.get_breslow_path(t_month=t)
-            if os.path.exists(bp):
-                import pickle
-                with open(bp, 'rb') as f:
-                    breslow_estimators[t] = pickle.load(f)
+            if not os.path.isfile(bp):
+                raise FileNotFoundError(
+                    f"Cox calibration requires the saved training Breslow estimator "
+                    f"for t={t} months: {bp}"
+                )
+            breslow_estimators[t] = BreslowEstimator.load(bp)
 
     all_results = {}
 
@@ -1940,19 +1941,18 @@ def run_calibration_analysis(
             horizon_label = f"{horizon // 365}y" if horizon % 365 == 0 else f"{horizon}d"
             key = f"t{t_month}_{horizon_label}"
 
-            if is_cox and t_month in breslow_estimators:
-                breslow = breslow_estimators[t_month]
-                try:
-                    base_surv = breslow.get_survival_function(horizon)
-                    pred_surv = np.power(base_surv, np.exp(hazard))
-                except Exception:
-                    pred_surv = 1.0 / (1.0 + np.exp(hazard))
+            if is_cox:
+                # Cox log-risk is not a survival probability. Use the training
+                # baseline at this landmark and the requested residual horizon.
+                pred_surv = breslow_estimators[t_month].get_survival_prob(hazard, horizon)
             else:
                 risk_key = f'risk_{horizon_label}'
                 if risk_key in preds and preds[risk_key] is not None:
                     pred_surv = 1.0 - preds[risk_key]
                 else:
-                    pred_surv = 1.0 / (1.0 + np.exp(hazard))
+                    raise ValueError(
+                        f"Calibration requires horizon-specific predictions: {risk_key}"
+                    )
 
             pred_surv = np.clip(pred_surv, 0.001, 0.999)
 
